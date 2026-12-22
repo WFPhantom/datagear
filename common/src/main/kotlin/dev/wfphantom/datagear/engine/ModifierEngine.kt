@@ -202,28 +202,39 @@ object ModifierEngine {
         if (stack.isEmpty) return
         val itemId = BuiltInRegistries.ITEM.getKey(stack.item)
         val sorted = perInstanceModifiers
-        
+
         if (sorted.none { modifierTargetsItem(it, itemId) }) return
 
         // Cache prototype to avoid multiple ItemStack creations
         val proto = stack.item.defaultInstance
 
-        // Reset to prototype before reapplying to prevent stacking
-        stack.applyComponents(proto.components)
-
-        // remove any per-instance modifiers that aren't present on the prototype
+        // Reset to prototype before reapplying to prevent stacking. (only what we touch)
         for (modifier in sorted) {
             if (!modifierTargetsItem(modifier, itemId)) continue
-            for (property in modifier.booleanModifiers.keys) {
-                val id = Identifier.tryParse(property) ?: continue
-                val type = BuiltInRegistries.DATA_COMPONENT_TYPE.get(id).map { it.value() }.orElse(null) ?: continue
-                if (!proto.has(type)) stack.remove(type)
-            }
-            if (modifier.stringModifiers.containsKey("equipment_slot")) {
-                if (!proto.has(DataComponents.EQUIPPABLE)) stack.remove(DataComponents.EQUIPPABLE)
-            }
+            for (type in getModifiedComponents(modifier)) resetComponent(stack, proto, type)
         }
         applyPerInstanceModifiersNoReset(stack)
+    }
+
+    // looked up in the same order as applyModifierToStack.
+    private fun getModifiedComponents(modifier: GearModifier): Set<DataComponentType<*>> {
+        val types = mutableSetOf<DataComponentType<*>>()
+        for (property in modifier.modifiers.keys) {
+            val id = Identifier.tryParse(property) ?: continue
+            if (BuiltInRegistries.ATTRIBUTE.containsKey(id)) types.add(DataComponents.ATTRIBUTE_MODIFIERS)
+            else (DataGearCompatRegistry.getPropertyHandler(property)?.componentType ?: getComponentType(id))?.let { types.add(it) }
+        }
+        for (property in modifier.booleanModifiers.keys) Identifier.tryParse(property)?.let { getComponentType(it) }?.let { types.add(it) }
+        if (modifier.stringModifiers.containsKey("equipment_slot")) types.add(DataComponents.EQUIPPABLE)
+        if (modifier.listModifiers.containsKey("item_name")) types.add(DataComponents.ITEM_NAME)
+        if (modifier.listModifiers.containsKey("lore")) types.add(DataComponents.LORE)
+        return types
+    }
+
+    private fun getComponentType(id: Identifier): DataComponentType<*>? = BuiltInRegistries.DATA_COMPONENT_TYPE.get(id).map { it.value() }.orElse(null)
+
+    private fun <T : Any> resetComponent(stack: ItemStack, proto: ItemStack, type: DataComponentType<T>) {
+        stack.set(type, proto.get(type))
     }
 
     fun applyPerInstanceModifiersNoReset(stack: ItemStack) {
