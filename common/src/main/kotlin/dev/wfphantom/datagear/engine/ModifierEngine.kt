@@ -42,7 +42,7 @@ object ModifierEngine {
     private val perInstanceModifiers = mutableListOf<GearModifier>()
     private val modifiedItems = mutableSetOf<Item>()
     private val componentNumericTypeHints = mutableMapOf<DataComponentType<*>, ComponentMetadata>()
-    private val targetCache = mutableMapOf<Identifier, List<Item>>()
+    private val targetCache = mutableMapOf<String, List<Item>>()
 
     private enum class LogicalType {
         INT, FLOAT, DOUBLE, LONG, BOOLEAN, UNIT, STRING, LIST, UNKNOWN
@@ -99,6 +99,10 @@ object ModifierEngine {
 
     fun addAll(newModifiers: List<GearModifier>) {
         for (modifier in newModifiers) {
+            if (modifier.slot != null && resolveSlotGroup(modifier.slot) == null) {
+                logger.warn("DataGear: Unknown slot '${modifier.slot}' in ${modifier.id}, skipping it")
+                continue
+            }
             if (modifier.conditions?.hasPerInstanceCondition() == true) perInstanceModifiers.add(modifier)
             else prototypeModifiers.add(modifier)
         }
@@ -262,7 +266,7 @@ object ModifierEngine {
 
     private fun resolveTarget(target: String): List<Item> {
         val id = Identifier.tryParse(if (target.startsWith("#")) target.substring(1) else target) ?: return emptyList()
-        targetCache[id]?.let { return it }
+        targetCache[target]?.let { return it }
 
         val items =
             if (!target.startsWith("#")) {
@@ -272,7 +276,7 @@ object ModifierEngine {
                 val tagKey = TagKey.create(Registries.ITEM, id)
                 BuiltInRegistries.ITEM.getTagOrEmpty(tagKey).map { it.value() }
             }
-        targetCache[id] = items
+        targetCache[target] = items
         return items
     }
 
