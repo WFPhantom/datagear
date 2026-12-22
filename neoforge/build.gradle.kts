@@ -58,6 +58,9 @@ dependencies {
     // Example project dependency using a sister or child project:
     // implementation project(":myproject")
 
+    // Example adding KotlinLangForge
+    // implementation("dev.nyon:KotlinLangForge:${"neo_kotlin_version"()}+neoforge")
+
     // For more info:
     // http://www.gradle.org/docs/current/userguide/artifact_dependencies_tutorial.html
     // http://www.gradle.org/docs/current/userguide/dependency_management.html

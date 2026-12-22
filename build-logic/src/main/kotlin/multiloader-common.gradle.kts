@@ -59,7 +59,6 @@ tasks.named<ProcessResources>("processResources") {
         "issue_tracker" to "issue_tracker"(),
         "homepage" to "homepage"(),
         "logo" to "logo"(),
-        "update_json_url" to "update_json_url"(),
         "neo_kotlin_version" to "neo_kotlin_version"(),
     )
 

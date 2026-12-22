@@ -1,6 +1,6 @@
 {
   "required": true,
-  "package": "com.wfphantom.datagear.mixin",
+  "package": "dev.wfphantom.datagear.mixin",
   "compatibilityLevel": "JAVA_25",
   "mixins": [
     "AnvilMenuMixin"
