@@ -1,6 +1,7 @@
 package dev.wfphantom.datagear.engine
 
 import com.google.gson.JsonParser
+import com.google.gson.JsonPrimitive
 import com.mojang.serialization.JsonOps
 import dev.wfphantom.datagear.DataGearCommon
 import dev.wfphantom.datagear.api.GearModifier
@@ -121,15 +122,16 @@ object ModifierEngine {
         componentNumericTypeHints.clear()
         BuiltInRegistries.DATA_COMPONENT_TYPE.forEach { type ->
             val codecStr = try { type.codec()?.toString()?.lowercase() ?: "" } catch (_: Exception) { "" }
-            
+
             val logicalType = when {
-                codecStr.contains("integer") || codecStr.contains("int") -> LogicalType.INT
-                codecStr.contains("float") -> LogicalType.FLOAT
-                codecStr.contains("double") -> LogicalType.DOUBLE
-                codecStr.contains("long") -> LogicalType.LONG
+                codecStr.startsWith("int") || codecStr.startsWith("eithercodec[first=int") -> LogicalType.INT
+                codecStr.startsWith("float") -> LogicalType.FLOAT
+                codecStr.startsWith("double") -> LogicalType.DOUBLE
+                codecStr.startsWith("long") -> LogicalType.LONG
                 codecStr == "bool" -> LogicalType.BOOLEAN
-                codecStr.contains("unit") -> LogicalType.UNIT
+                codecStr.startsWith("unit") -> LogicalType.UNIT
                 type.codec() == null && !type.isTransient -> LogicalType.UNIT
+                codecStr.startsWith("recordcodec") -> LogicalType.UNKNOWN
                 codecStr.contains("string") || codecStr.contains("component") || codecStr.contains("mutablecomponent") -> LogicalType.STRING
                 codecStr.contains("list") || codecStr.contains("itemlore") -> LogicalType.LIST
                 else -> LogicalType.UNKNOWN
@@ -390,12 +392,7 @@ object ModifierEngine {
         return modified
     }
 
-    private fun applyBooleanModifier(
-        stack: ItemStack,
-        property: String,
-        value: Boolean,
-        modifier: GearModifier
-    ): DataComponentType<*>? {
+    private fun applyBooleanModifier(stack: ItemStack, property: String, value: Boolean, modifier: GearModifier): DataComponentType<*>? {
         val id = Identifier.tryParse(property) ?: return null
         val componentType = BuiltInRegistries.DATA_COMPONENT_TYPE.get(id).map { it.value() }.orElse(null) ?: return null
 
@@ -624,7 +621,7 @@ object ModifierEngine {
 
     /**
      * Attempts to apply a modifier to a dynamically looked-up data component.
-     * Supports components whose values are Int, Float, Double, or Long. :pray:
+     * Supports any component whose codec accepts a number.
      */
     private fun applyDynamicComponentModifier(
         stack: ItemStack,
@@ -632,91 +629,38 @@ object ModifierEngine {
         operation: Operation,
         value: Double
     ): Boolean {
-        val current = stack.get(componentType)
-
-        @Suppress("UNCHECKED_CAST")
-        if (current != null) {
-            return when (current) {
-                is Int -> {
-                    stack.set(componentType as DataComponentType<Int>, computeValue(operation, current.toDouble(), value).toInt())
-                    true
-                }
-                is Float -> {
-                    stack.set(componentType as DataComponentType<Float>, computeValue(operation, current.toDouble(), value).toFloat())
-                    true
-                }
-                is Double -> {
-                    stack.set(componentType as DataComponentType<Double>, computeValue(operation, current, value))
-                    true
-                }
-                is Long -> {
-                    stack.set(componentType as DataComponentType<Long>, computeValue(operation, current.toDouble(), value).toLong())
-                    true
-                }
-                else -> false
-            }
+        val current = getDynamicComponentValue(stack, componentType)
+        val newValue = when {
+            current != null -> computeValue(operation, current, value)
+            operation == Operation.SET -> value
+            operation == Operation.MULTIPLY || stack.has(componentType) -> return false
+            else -> value
         }
-
-        @Suppress("UNCHECKED_CAST")
-        if (operation == Operation.SET || operation == Operation.ADD) {
-            val metadata = componentNumericTypeHints[componentType]
-            return when (metadata?.logicalType) {
-                LogicalType.INT -> {
-                    stack.set(componentType as DataComponentType<Int>, value.toInt())
-                    true
-                }
-                LogicalType.FLOAT -> {
-                    stack.set(componentType as DataComponentType<Float>, value.toFloat())
-                    true
-                }
-                LogicalType.DOUBLE -> {
-                    stack.set(componentType as DataComponentType<Double>, value)
-                    true
-                }
-                LogicalType.LONG -> {
-                    stack.set(componentType as DataComponentType<Long>, value.toLong())
-                    true
-                }
-                else -> {
-                    // Fallback to codec inspection if not in cache or unknown
-                    val codecStr = try { componentType.codec()?.toString()?.lowercase() ?: "" } catch (_: Exception) { "" }
-                    
-                    when {
-                        codecStr.contains("integer") || codecStr.contains("int") -> {
-                            try { stack.set(componentType as DataComponentType<Int>, value.toInt()); true } catch (_: Exception) { false }
-                        }
-                        codecStr.contains("float") -> {
-                            try { stack.set(componentType as DataComponentType<Float>, value.toFloat()); true } catch (_: Exception) { false }
-                        }
-                        codecStr.contains("double") -> {
-                            try { stack.set(componentType as DataComponentType<Double>, value); true } catch (_: Exception) { false }
-                        }
-                        codecStr.contains("long") -> {
-                            try { stack.set(componentType as DataComponentType<Long>, value.toLong()); true } catch (_: Exception) { false }
-                        }
-                        else -> {
-                            // me: https://www.youtube.com/watch?v=mH3qUgJWLYU
-                            var success = false
-                            try { stack.set(componentType as DataComponentType<Int>, value.toInt()); success = true } catch (_: Exception) {}
-                            if (!success) try { stack.set(componentType as DataComponentType<Float>, value.toFloat()); success = true } catch (_: Exception) {}
-                            
-                            if (!success) {
-                                logger.warn("DataGear: Failed to set component '$componentType' to value $value - component type may not accept numeric values")
-                                false
-                            } else true
-                        }
-                    }
-                }
-            }
-        }
-        return false
+        return setFromNumber(stack, componentType, newValue)
     }
 
+    private fun <T : Any> setFromNumber(stack: ItemStack, componentType: DataComponentType<T>, value: Double): Boolean {
+        val codec = componentType.codec()
+        val newValue = codec?.parse(JsonOps.INSTANCE, JsonPrimitive(value))?.result()?.orElse(null)
+            ?: convertToCurrentType(stack.get(componentType), value)?.takeIf { codec == null || codec.encodeStart(JsonOps.INSTANCE, it).isSuccess }
+            ?: return false
+        if (newValue is McUnit) return false
+        stack.set(componentType, newValue)
+        return true
+    }
+
+    // For modded components that hold a plain number but don't save it as one.
+    @Suppress("UNCHECKED_CAST")
+    private fun <T : Any> convertToCurrentType(current: T?, value: Double): T? = when (current) {
+        is Int -> value.toInt()
+        is Float -> value.toFloat()
+        is Double -> value
+        is Long -> value.toLong()
+        else -> null
+    } as T?
+
     // :pray:
-    private fun getDynamicComponentValue(
-        stack: ItemStack,
-        componentType: DataComponentType<*>
-    ): Double? {
+    private fun getDynamicComponentValue(stack: ItemStack, componentType: DataComponentType<*>): Double? {
         return when (val current = stack.get(componentType)) {
             is Int -> current.toDouble()
             is Float -> current.toDouble()

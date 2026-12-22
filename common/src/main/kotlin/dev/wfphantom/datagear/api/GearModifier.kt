@@ -16,8 +16,7 @@ data class GearModifier(
     val listModifiers: Map<String, List<String>> = emptyMap(),
     val operation: Operation,
     val priority: Int = 0,
-    val slot: String? = null
-) {
+    val slot: String? = null) {
     val targetDisplay: String get() {
         val base = targets.joinToString(", ")
         val excl = if (exclude.isNotEmpty()) " (exclude: ${exclude.joinToString(", ")})" else ""
