@@ -127,7 +127,7 @@ object ModifierEngine {
                 codecStr.contains("float") -> LogicalType.FLOAT
                 codecStr.contains("double") -> LogicalType.DOUBLE
                 codecStr.contains("long") -> LogicalType.LONG
-                codecStr.contains("boolean") -> LogicalType.BOOLEAN
+                codecStr == "bool" -> LogicalType.BOOLEAN
                 codecStr.contains("unit") -> LogicalType.UNIT
                 type.codec() == null && !type.isTransient -> LogicalType.UNIT
                 codecStr.contains("string") || codecStr.contains("component") || codecStr.contains("mutablecomponent") -> LogicalType.STRING
